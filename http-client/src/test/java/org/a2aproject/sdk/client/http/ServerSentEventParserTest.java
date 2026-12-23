@@ -835,4 +835,33 @@ public class ServerSentEventParserTest {
         assertEquals(1, events.size(), "Only the first good event should be dispatched");
         assertEquals("good-id", parser.getLastEventId(), "lastEventId must not advance for a skipped block");
     }
+
+    @Test
+    public void testLeadingByteOrderMarkIsIgnored() {
+        List<ServerSentEvent> events = new ArrayList<>();
+        ServerSentEventParser parser = new ServerSentEventParser(events::add);
+
+        parser.processLine("\uFEFFdata: first");
+        parser.processLine("");
+
+        assertEquals(1, events.size());
+        assertEquals("first", events.get(0).data());
+    }
+
+    @Test
+    public void testByteOrderMarkOnlyIgnoredAtStreamStart() {
+        List<ServerSentEvent> events = new ArrayList<>();
+        ServerSentEventParser parser = new ServerSentEventParser(events::add);
+
+        parser.processLine("\uFEFF\uFEFFdata: first");
+        parser.processLine("");
+        parser.processLine("\uFEFFdata: second");
+        parser.processLine("");
+        parser.processLine("data: \uFEFFthird");
+        parser.processLine("");
+
+        // Only one leading BOM is stripped; the remaining field names are unknown and ignored
+        assertEquals(1, events.size());
+        assertEquals("\uFEFFthird", events.get(0).data());
+    }
 }

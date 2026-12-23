@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.mockserver.integration.ClientAndServer;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -511,6 +512,30 @@ public abstract class AbstractA2AHttpClientSSETest {
 
         assertTrue(latch.await(5, TimeUnit.SECONDS));
         assertNull(error.get(), "CRLF line endings should be handled correctly");
+        assertEquals(2, events.size());
+        assertEquals("first", events.get(0).data());
+        assertEquals("second", events.get(1).data());
+    }
+
+    @Test
+    public void testSSEWithLeadingByteOrderMark() throws Exception {
+        mockServer
+                .when(request().withMethod("GET").withPath("/sse"))
+                .respond(response()
+                        .withStatusCode(200)
+                        .withHeader("Content-Type", "text/event-stream")
+                        .withBody("\uFEFFdata: first\n\ndata: second\n\n".getBytes(StandardCharsets.UTF_8)));
+
+        CountDownLatch latch = new CountDownLatch(1);
+        List<ServerSentEvent> events = new ArrayList<>();
+        AtomicReference<Throwable> error = new AtomicReference<>();
+
+        client.createGet()
+                .url(getBaseUrl() + "/sse")
+                .getAsyncSSE(events::add, error::set, latch::countDown);
+
+        assertTrue(latch.await(5, TimeUnit.SECONDS));
+        assertNull(error.get(), "A leading byte order mark should be ignored");
         assertEquals(2, events.size());
         assertEquals("first", events.get(0).data());
         assertEquals("second", events.get(1).data());

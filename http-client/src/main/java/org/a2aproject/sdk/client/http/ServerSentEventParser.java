@@ -33,6 +33,8 @@ public class ServerSentEventParser {
     // Set when the current event block is corrupt (line too long, buffer overflow).
     // All further fields are ignored until the next empty-line boundary.
     private boolean skippingCurrentEvent = false;
+    // Per SSE spec: a single U+FEFF BYTE ORDER MARK at the start of the stream is ignored.
+    private boolean atStreamStart = true;
 
     public ServerSentEventParser(Consumer<ServerSentEvent> eventConsumer) {
         this(eventConsumer, null, SSEParserConfig.DEFAULT);
@@ -58,6 +60,7 @@ public class ServerSentEventParser {
      * and reports the error, without requiring the caller to allocate a placeholder string.
      */
     public void processLineTooLong() {
+        atStreamStart = false;
         handleError(new IllegalArgumentException("Line exceeds maximum length of " + maxLineLength + " characters"));
         skippingCurrentEvent = true;
         dataBuffer.clear();
@@ -72,6 +75,13 @@ public class ServerSentEventParser {
         if (line == null) {
             handleError(new IllegalArgumentException("Line cannot be null"));
             return;
+        }
+
+        if (atStreamStart) {
+            atStreamStart = false;
+            if (line.startsWith("\uFEFF")) {
+                line = line.substring(1);
+            }
         }
 
         // Check line length to prevent DoS; corrupt the current event so it is not dispatched
